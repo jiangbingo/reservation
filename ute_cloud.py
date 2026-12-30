@@ -1,8 +1,9 @@
+from __future__ import print_function
 from ute_cloud_reservation_api.api import CloudReservationApi
 from ute_cloud_dispatcher_api.api import CloudDispatcherApi
 from  ute_cloud_reservation_api.exception import *
 from ute_cloud_common_api.exception import *
-import getopt
+import argparse
 import sys
 import os
 import logging
@@ -133,13 +134,13 @@ def reserve_servers():
                                                 duration=420)
             log.info("Succeed to reserve test line for token {},reserve_id is {}".format(name, id))
             test_lines.append([name, id])
-        except ApiMaxReservationCountExceededException, e:
+        except ApiMaxReservationCountExceededException as e:
             log.info("Failed to reserve for token {},{}".format(name, e))
             if name in pre_test_lines.keys():
                 test_lines.append([name, pre_test_lines[name]])
-        except ApiUnauthorizedException, e:
+        except ApiUnauthorizedException as e:
             log.info("Failed to reserve for token {},e".format(name, e))
-        except ApiParametersValidationFailException, e:
+        except ApiParametersValidationFailException as e:
             log.info("Failed to reserve for token {},{}".format(name, e))
     writer.writerows(test_lines)
     fb.close()
@@ -166,22 +167,22 @@ def extend_reservation():
         reservation = CloudReservationApi(person_id)
         # log.info("cloud test line:{},{},{}".format(name, reservation_id, _reservation.get_reservation_status(reservation_id)))
         bar = reservation.get_reservation_details(reservation_id)
-        print name
+        print(name)
         log.info("testline:{},{},{},{},{}".format(name, bar['testline']['name'], bar['testline']['address'],bar['testline_type'],bar['enb_build']))
         try:
             reservation.extend_reservation(reservation_id, duration=180)
             log.info("succeed to extend")
             usable_testline.append([name, bar['testline']['name'], bar['testline']['address'], bar['enb_build'],bar['testline_type']])
-        except ApiTooEarlyExtendAttemptException, e:
+        except ApiTooEarlyExtendAttemptException as e:
             log.info("failed to extend,{}".format(e))
             usable_testline.append([name, bar['testline']['name'], bar['testline']['address'], bar['enb_build'],bar['testline_type']])
-        except ApiWrongReservationStatusFoundException, e:
+        except ApiWrongReservationStatusFoundException as e:
             log.info("failed to extend,{}".format(e))
-        except ApiUnknownException,e:
+        except ApiUnknownException as e:
             log.info("failed to extend,{}".format(e))
-    print "usable testline:"
+    print("usable testline:")
     for foo in usable_testline:
-        print foo
+        print(foo)
     fb.close()
 
 
@@ -209,7 +210,7 @@ def get_latest_reservation():
 
 
 def get_reservation_status():
-    print _reservation.get_reservation_status(915425)
+    print(_reservation.get_reservation_status(915425))
 
 
 def get_black_list():
@@ -219,7 +220,7 @@ def get_black_list():
 
 def move_one_case_from_black_list(case):
     _dispatcher.testsuite_blacklist_remove(case)
-    print case + "is removed"
+    print(case + "is removed")
 
 
 def remove_black_list():
@@ -268,11 +269,147 @@ def single_run_for_17A():
     fb.close()
 
 def get_run_status():
-    print _dispatcher.get_test_execution_status(991733)
+    print(_dispatcher.get_test_execution_status(991733))
 
 
-def help():
+class _AppendCommandAction(argparse.Action):
+    def __init__(self, option_strings, dest, command_name, **kwargs):
+        self.command_name = command_name
+        kwargs['nargs'] = 0
+        super(_AppendCommandAction, self).__init__(option_strings, dest, **kwargs)
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        commands = list(getattr(namespace, self.dest, None) or [])
+        commands.append(self.command_name)
+        setattr(namespace, self.dest, commands)
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(
+        prog='ute_cloud.py',
+        description='UTE Cloud testline reservation and single-run management CLI.'
+    )
+    parser.add_argument(
+        '-v', '--verbose',
+        action='store_true',
+        default=False,
+        help='Enable debug logging output.'
+    )
+    parser.add_argument(
+        '-s', '--single',
+        dest='commands',
+        action=_AppendCommandAction,
+        command_name='single_run',
+        help='Create single test run execution tasks.'
+    )
+    parser.add_argument(
+        '-S', '--status',
+        dest='commands',
+        action=_AppendCommandAction,
+        command_name='get_run_status',
+        help='Query test execution run status.'
+    )
+    parser.add_argument(
+        '-r', '--reserve',
+        dest='commands',
+        action=_AppendCommandAction,
+        command_name='reserve_servers',
+        help='Reserve cloud testline servers for configured users.'
+    )
+    parser.add_argument(
+        '-R', '--remove',
+        dest='commands',
+        action=_AppendCommandAction,
+        command_name='remove_black_list',
+        help='Remove configured test cases from the testsuite blacklist.'
+    )
+    parser.add_argument(
+        '-t',
+        dest='commands',
+        action=_AppendCommandAction,
+        command_name='get_reservation_details',
+        help='Show reservation status and details from reserve_info.csv.'
+    )
+    parser.add_argument(
+        '-e',
+        dest='commands',
+        action=_AppendCommandAction,
+        command_name='extend_reservation',
+        help='Extend active reservations listed in reserve_info.csv.'
+    )
+    parser.add_argument(
+        '-m',
+        dest='commands',
+        action=_AppendCommandAction,
+        command_name='release_selected',
+        help='Release latest reservations for selected default owners.'
+    )
+    parser.add_argument(
+        '-f',
+        dest='commands',
+        action=_AppendCommandAction,
+        command_name='force_release',
+        help='Force release latest reservations for all configured users.'
+    )
+    parser.add_argument(
+        '-g',
+        dest='commands',
+        action=_AppendCommandAction,
+        command_name='get_latest_reservation',
+        help='List latest reservation IDs for all configured users.'
+    )
+    parser.add_argument(
+        '--branch',
+        dest='commands',
+        action=_AppendCommandAction,
+        command_name='single_run_for_17A',
+        help='Create single test run execution tasks for 17A branch cases.'
+    )
+    return parser
+
+
+def help(stream=None):
     log.debug("set help")
+    target = sys.stdout if stream is None else stream
+    build_parser().print_help(file=target)
+
+
+def main(argv=None):
+    parser = build_parser()
+    parsed = parser.parse_args(sys.argv[1:] if argv is None else argv)
+
+    if parsed.verbose:
+        log.debug("before set to verbose method")
+        log.setLevel(logging.DEBUG)
+        log.debug("set to verbose method")
+
+    for command in (parsed.commands or []):
+        if command == 'single_run':
+            single_run()
+        elif command == 'get_run_status':
+            log.debug("get run status")
+            get_run_status()
+        elif command == 'reserve_servers':
+            reserve_servers()
+        elif command == 'remove_black_list':
+            log.debug("Remove case from black list")
+            remove_black_list()
+        elif command == 'get_reservation_details':
+            log.debug("get reservation details")
+            get_reservation_details()
+        elif command == 'extend_reservation':
+            log.debug("extend reservations")
+            extend_reservation()
+        elif command == 'release_selected':
+            log.debug("release_one_testline")
+            release_one_testline(["laibao", "loong", "yahliu"])
+        elif command == 'force_release':
+            log.debug("force release_one_testline all")
+            force_release()
+        elif command == 'get_latest_reservation':
+            get_latest_reservation()
+        elif command == 'single_run_for_17A':
+            single_run_for_17A()
 
 
 # get_black_list()
@@ -281,41 +418,4 @@ def help():
 # get_reservation_status()
 
 if __name__ == "__main__":
-    log_opts = ["help", "create", "reserve", "remove", "verbose", "branch"]
-    options, args = getopt.getopt(sys.argv[1:], 'hsrRvstemfg', log_opts)
-
-    for (command, arg) in options:
-        if command in ['-v', '--verbose']:
-            log.debug("before set to verbose method")
-            log.setLevel(logging.DEBUG)
-            log.debug("set to verbose method")
-        elif command in ['-h', '--help']:
-            help()
-        elif command in ['-s', '--single']:
-            single_run()
-        elif command in ['-r', '--reserve']:
-            reserve_servers()
-        elif command in ['-R', '--remove']:
-            log.debug("Remove case from black list")
-            remove_black_list()
-        elif command in ['-s']:
-            log.debug("get run status")
-            get_run_status()
-        elif command in ['-t']:
-            log.debug("get reservation details")
-            get_reservation_details()
-        elif command in ['-e']:
-            log.debug("extend reservations")
-            extend_reservation()
-        elif command in ['-m']:
-            log.debug("release_one_testline")
-            release_one_testline(["laibao","loong","yahliu"])
-        elif command in ['-f']:
-            log.debug("force release_one_testline all")
-            force_release()
-        elif command in ['-g']:
-            get_latest_reservation()
-        elif command in ['--branch']:
-            single_run_for_17A()
-        else:
-            pass
+    main()
